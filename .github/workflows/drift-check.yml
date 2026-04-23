@@ -1,0 +1,80 @@
+name: drift-check
+
+# Compares current production data against the seeded reference window using
+# the runner in src/drift/runner.py. Emits drift_report.json as an artifact
+# and, on positive detection, dispatches `drift-detected` to retrain.yml.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # every 6 hours
+  workflow_dispatch:
+    inputs:
+      data_version:
+        description: "Data version to evaluate (defaults to latest)."
+        required: false
+        type: string
+
+concurrency:
+  group: drift-check
+  cancel-in-progress: true   # superseded scheduled runs are safe to drop
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  detect:
+    name: detect drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: AWS OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run drift runner
+        id: run
+        env:
+          MLOPS_DATA_VERSION: ${{ github.event.inputs.data_version }}
+        run: |
+          python -m src.drift.runner --output drift_report.json
+          # The runner exits 0 always; it sets `drifted=true` in the JSON.
+          drifted=$(jq -r .drifted drift_report.json)
+          echo "drifted=$drifted" >> "$GITHUB_OUTPUT"
+          echo "data_version=$(jq -r .data_version drift_report.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drift_report
+          path: drift_report.json
+          retention-days: 30
+
+      - name: Trigger retrain on drift
+        if: steps.run.outputs.drifted == 'true'
+        uses: peter-evans/repository-dispatch@v3
+        with:
+          event-type: drift-detected
+          client-payload: |
+            {
+              "data_version": "${{ steps.run.outputs.data_version }}",
+              "compute_backend": "local",
+              "reason": "drift"
+            }
+

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: serving
+description: FastAPI model server for the MLOps retraining pipeline.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+maintainers:
+  - name: mlops-platform
+home: https://github.com/example/mlops-retraining-pipeline

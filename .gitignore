@@ -1,0 +1,55 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Tools
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project artifacts
+mlruns/
+mlflow.db
+artifacts/
+*.pkl
+*.joblib
+
+# DVC
+/data/raw/*
+/data/incoming/*
+/data/reference/*
+!/data/raw/.gitkeep
+!/data/incoming/.gitkeep
+!/data/reference/.gitkeep
+*.dvc
+
+# Secrets
+.env
+.env.*
+!.env.example

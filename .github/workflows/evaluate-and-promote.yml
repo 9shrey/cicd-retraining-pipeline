@@ -1,0 +1,153 @@
+name: evaluate-and-promote
+
+# Evaluate a freshly trained candidate against the current champion. If the
+# candidate passes the gate suite (metric, slice, fairness), promote it in
+# the registry and fan out to deploy.yml.
+#
+# Triggered:
+#   * repository_dispatch[candidate-trained]  — fired by retrain.yml.
+#   * workflow_dispatch                       — manual re-evaluation of an
+#                                               existing candidate URI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_uri:
+        description: "Candidate model URI in the registry."
+        required: true
+        type: string
+      run_id:
+        description: "MLflow run id (for audit trail)."
+        required: true
+        type: string
+  repository_dispatch:
+    types: [candidate-trained]
+
+concurrency:
+  # One promotion at a time, period — registry mutations must serialise.
+  group: evaluate-and-promote
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  evaluate:
+    name: evaluate gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      passed: ${{ steps.gates.outputs.passed }}
+      reasons: ${{ steps.gates.outputs.reasons }}
+      candidate_uri: ${{ steps.inp.outputs.candidate_uri }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Resolve inputs
+        id: inp
+        run: |
+          uri="${{ github.event.inputs.candidate_uri }}"
+          uri="${uri:-${{ github.event.client_payload.candidate_uri }}}"
+          run="${{ github.event.inputs.run_id }}"
+          run="${run:-${{ github.event.client_payload.run_id }}}"
+          {
+            echo "candidate_uri=$uri"
+            echo "run_id=$run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: AWS OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run gate suite
+        id: gates
+        env:
+          MLOPS_CANDIDATE_URI: ${{ steps.inp.outputs.candidate_uri }}
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+        run: |
+          python -m src.evaluation.gates \
+            --candidate "$MLOPS_CANDIDATE_URI" \
+            --output gate_report.json
+          passed=$(jq -r .passed gate_report.json)
+          reasons=$(jq -c .reasons gate_report.json)
+          {
+            echo "passed=$passed"
+            echo "reasons=$reasons"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate_report
+          path: gate_report.json
+          retention-days: 90
+
+  promote:
+    name: promote to champion
+    needs: evaluate
+    if: needs.evaluate.outputs.passed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Promote in registry
+        env:
+          MLOPS_CANDIDATE_URI: ${{ needs.evaluate.outputs.candidate_uri }}
+        run: |
+          python -m src.promotion.champion_challenger promote \
+            --candidate "$MLOPS_CANDIDATE_URI" \
+            --output promotion.json
+
+      - name: Trigger deploy
+        uses: peter-evans/repository-dispatch@v3
+        with:
+          event-type: model-promoted
+          client-payload: |
+            {
+              "image_tag": "${{ github.sha }}",
+              "env": "staging",
+              "candidate_uri": "${{ needs.evaluate.outputs.candidate_uri }}"
+            }
+
+  notify-failure:
+    name: notify on gate failure
+    needs: evaluate
+    if: needs.evaluate.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          REASONS: ${{ needs.evaluate.outputs.reasons }}
+        run: |
+          curl --fail --silent -X POST "$SLACK_WEBHOOK_URL" \
+            -H 'content-type: application/json' \
+            -d "{\"text\":\":warning: Candidate failed gates: $REASONS\"}"
+

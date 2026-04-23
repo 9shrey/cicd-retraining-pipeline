@@ -1,0 +1,52 @@
+# Default-deny ingress + egress for the serving namespace, then explicit allows.
+# Explicitly enumerated so reviewers can audit traffic flows in one file.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: mlops
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: serving-ingress
+  namespace: mlops
+spec:
+  podSelector: { matchLabels: { app: serving } }
+  policyTypes: [Ingress]
+  ingress:
+    # API gateway / ingress-nginx in its own namespace.
+    - from:
+        - namespaceSelector: { matchLabels: { name: ingress } }
+      ports:
+        - { protocol: TCP, port: 8000 }
+    # Prometheus scrape from the monitoring namespace.
+    - from:
+        - namespaceSelector: { matchLabels: { name: monitoring } }
+      ports:
+        - { protocol: TCP, port: 8000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: serving-egress
+  namespace: mlops
+spec:
+  podSelector: { matchLabels: { app: serving } }
+  policyTypes: [Egress]
+  egress:
+    # Cluster DNS.
+    - to:
+        - namespaceSelector: {}
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    # Slack + PagerDuty (HTTPS only).
+    - to:
+        - ipBlock: { cidr: 0.0.0.0/0, except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] }
+      ports:
+        - { protocol: TCP, port: 443 }

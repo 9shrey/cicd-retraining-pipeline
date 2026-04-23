@@ -1,0 +1,5 @@
+bucket         = "mlops-tfstate-dev-CHANGEME"
+key            = "mlops-retraining-pipeline/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "mlops-tfstate-locks"
+encrypt        = true

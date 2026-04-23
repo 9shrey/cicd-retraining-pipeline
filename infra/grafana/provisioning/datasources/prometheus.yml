@@ -1,0 +1,12 @@
+# Grafana datasource provisioning.
+# The Prometheus container is reachable as `prometheus:9090` on the
+# default compose network.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

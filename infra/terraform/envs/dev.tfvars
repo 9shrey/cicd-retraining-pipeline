@@ -1,0 +1,6 @@
+env                  = "dev"
+region               = "us-east-1"
+registry_bucket_name = "mlops-registry-dev-CHANGEME"
+github_org           = "example"
+github_repo          = "mlops-retraining-pipeline"
+github_branch        = "main"

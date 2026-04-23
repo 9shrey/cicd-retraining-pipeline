@@ -1,0 +1,155 @@
+name: deploy
+
+# Push the CI-built image to GHCR + AWS ECR, then run staged rollout via Helm:
+#   shadow (mirror, no traffic) -> canary (10% -> 50%) -> 100%.
+# Rollback is automatic on smoke-test failure or on `model-promoted` payload
+# carrying a rollback flag.
+#
+# Triggered:
+#   * workflow_dispatch        — manual deploy of any image tag.
+#   * repository_dispatch      — fired by evaluate-and-promote.yml on a
+#                                successful champion swap.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (defaults to commit SHA)."
+        required: false
+        type: string
+      env:
+        description: "Target environment."
+        required: true
+        default: staging
+        type: choice
+        options: [staging, prod]
+  repository_dispatch:
+    types: [model-promoted]
+
+concurrency:
+  # Serialize deploys per environment. Don't cancel — partially-deployed
+  # state is worse than queued.
+  group: deploy-${{ github.event.inputs.env || github.event.client_payload.env || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write          # required for AWS OIDC
+  packages: write          # required for GHCR push
+
+env:
+  AWS_REGION: us-east-1
+  GHCR_IMAGE: ghcr.io/${{ github.repository }}/serving
+
+jobs:
+  deploy:
+    name: deploy ${{ github.event.inputs.env || github.event.client_payload.env || 'staging' }}
+    runs-on: ubuntu-latest
+    environment:
+      # Maps to a GitHub Environment with required reviewers configured for prod.
+      name: ${{ github.event.inputs.env || github.event.client_payload.env || 'staging' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve image tag
+        id: tag
+        run: |
+          tag="${{ github.event.inputs.image_tag }}"
+          tag="${tag:-${{ github.event.client_payload.image_tag }}}"
+          tag="${tag:-${GITHUB_SHA::7}}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # ------------------------------------------------------------------ #
+      # Build + push image                                                  #
+      # ------------------------------------------------------------------ #
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: AWS OIDC assume-role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build + push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: src/serving/Dockerfile
+          push: true
+          tags: |
+            ${{ env.GHCR_IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ steps.ecr.outputs.registry }}/mlops-serving:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+
+      # ------------------------------------------------------------------ #
+      # Helm rollout (shadow -> canary -> 100%)                             #
+      # ------------------------------------------------------------------ #
+      - name: kubectl + helm
+        uses: azure/setup-kubectl@v4
+        with: { version: v1.30.0 }
+      - uses: azure/setup-helm@v4
+        with: { version: v3.14.4 }
+
+      - name: Configure kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ vars.EKS_CLUSTER_NAME }} \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Helm upgrade — shadow
+        run: |
+          helm upgrade --install serving infra/helm/serving \
+            --namespace mlops --create-namespace \
+            --set image.tag="${{ steps.tag.outputs.tag }}" \
+            --set rollout.mode=shadow \
+            --wait --timeout 5m
+
+      - name: Smoke test (shadow)
+        run: ./scripts/smoke.sh shadow
+
+      - name: Canary 10%
+        run: |
+          helm upgrade serving infra/helm/serving \
+            --namespace mlops --reuse-values \
+            --set rollout.mode=canary --set rollout.percent=10 \
+            --wait --timeout 5m
+      - name: Smoke test (canary 10%)
+        run: ./scripts/smoke.sh canary
+
+      - name: Canary 50%
+        run: |
+          helm upgrade serving infra/helm/serving \
+            --namespace mlops --reuse-values \
+            --set rollout.percent=50 --wait --timeout 5m
+      - name: Smoke test (canary 50%)
+        run: ./scripts/smoke.sh canary
+
+      - name: Promote to 100%
+        run: |
+          helm upgrade serving infra/helm/serving \
+            --namespace mlops --reuse-values \
+            --set rollout.mode=stable --wait --timeout 5m
+
+      # ------------------------------------------------------------------ #
+      # Rollback on any failure above                                       #
+      # ------------------------------------------------------------------ #
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          echo "::warning::Deploy failed — rolling back."
+          helm rollback serving --wait --timeout 5m || true
+

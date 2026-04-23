@@ -1,0 +1,2 @@
+# Promotion audit log
+# Format: ISO8601 | git_sha | mlflow_run_id | dataset_hash | from_stage -> to_stage | gate_summary

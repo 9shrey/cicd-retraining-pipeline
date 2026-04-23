@@ -1,0 +1,58 @@
+# Default values for the `serving` chart.
+# Override per-environment via -f values-prod.yaml.
+
+image:
+  repository: ghcr.io/example/mlops-serving
+  tag: ""              # empty = use Chart.appVersion
+  pullPolicy: IfNotPresent
+
+replicaCount: 3
+
+modelName: income_model
+
+# The CD pipeline injects the model artifact PVC name here.
+registry:
+  pvcName: model-registry
+  storageClass: ""     # empty = cluster default
+  size: 10Gi
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits:   { cpu: "2",  memory: 2Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 60
+
+pdb:
+  minAvailable: 2
+
+podSecurity:
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+
+probes:
+  liveness:
+    path: /healthz
+    initialDelaySeconds: 10
+    periodSeconds: 15
+  readiness:
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 5
+
+# Optional secrets. Leave both unset for environments without alerting.
+alerting:
+  slackWebhookSecret: alerting          # Secret name
+  pagerdutyRoutingKeySecret: alerting
+
+service:
+  type: ClusterIP
+  port: 80
+
+serviceMonitor:
+  enabled: false       # flip on if prometheus-operator is installed
+  interval: 15s

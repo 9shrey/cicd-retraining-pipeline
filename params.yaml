@@ -1,0 +1,40 @@
+data:
+  target: "income_gt_50k"
+  protected_slices: ["sex", "race"]
+  reference_window_days: 30
+
+drift:
+  psi_threshold: 0.2
+  ks_pvalue: 0.01
+  jsd_threshold: 0.1
+  min_features_drifted: 3
+  target_drift_psi: 0.1
+
+training:
+  seed: 42
+  model: "xgboost"
+  cv_folds: 5
+  search_budget_minutes: 15
+
+evaluation:
+  gates:
+    auc_min: 0.82
+    f1_min: 0.70
+    brier_max: 0.18
+    calibration_ece_max: 0.05
+    per_slice_auc_min: 0.78
+  challenger_must_beat_champion_by:
+    auc: 0.005
+    f1: 0.005
+
+deployment:
+  shadow_duration_minutes: 30
+  canary_traffic_percent: [5, 25, 50, 100]
+  canary_step_minutes: 15
+  rollback_on:
+    error_rate_pct: 1.0
+    latency_p99_ms: 250
+
+alerting:
+  slack_webhook_env: "SLACK_WEBHOOK_URL"
+  pagerduty_routing_key_env: "PAGERDUTY_ROUTING_KEY"

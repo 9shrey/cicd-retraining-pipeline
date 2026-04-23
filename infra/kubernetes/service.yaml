@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: serving
+  namespace: mlops
+  labels: { app: serving }
+spec:
+  type: ClusterIP
+  selector: { app: serving }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+# HPA on CPU. Predict-heavy workloads should also key on a custom metric like
+# requests_per_second; left as a follow-up because it requires the
+# prometheus-adapter and a real cluster to validate.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: serving
+  namespace: mlops
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: serving
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Percent, value: 25, periodSeconds: 60 }
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+        - { type: Pods,    value: 4,   periodSeconds: 30 }
+      selectPolicy: Max
+---
+# Keep at least 2 pods up during voluntary disruptions (drain, upgrade).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: serving
+  namespace: mlops
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: serving }

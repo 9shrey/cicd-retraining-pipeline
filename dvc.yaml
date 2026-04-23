@@ -1,0 +1,105 @@
+# DVC pipeline definition.
+#
+# Stages form a linear DAG: ingest -> split -> train -> evaluate.
+# The drift stage is independent (gated by GitHub Actions, not `dvc repro`).
+# Run the full happy path with: `dvc repro evaluate`.
+#
+# Every stage declares its `params:` keys so DVC re-runs when thresholds
+# in params.yaml change.
+
+stages:
+
+  ingest:
+    cmd: python -m src.data.seed_reference --cache-dir data/raw --out data/reference
+    deps:
+      - src/data/seed_reference.py
+      - src/data/loaders.py
+      - src/data/schema.py
+      - src/data/hashing.py
+    outs:
+      - data/raw/adult.data
+      - data/reference/reference.parquet
+
+  split:
+    cmd: >
+      python -m src.data.split
+      --in data/reference/reference.parquet
+      --out data/processed
+    deps:
+      - src/data/split.py
+      - src/data/splitters.py
+      - src/data/loaders.py
+      - src/data/schema.py
+      - data/reference/reference.parquet
+    params:
+      - data.target
+      - training.seed
+    outs:
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+      - data/processed/holdout.parquet
+      - data/processed/split_manifest.json
+
+  train:
+    cmd: >
+      python -m src.training.trainer
+      --train data/processed/train.parquet
+      --val data/processed/val.parquet
+      --out artifacts/model
+      --seed ${training.seed}
+    deps:
+      - src/training/trainer.py
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+    params:
+      - training.seed
+      - training.model
+    outs:
+      - artifacts/model/model.joblib
+    metrics:
+      - artifacts/model/metrics.json:
+          cache: false
+
+  evaluate:
+    cmd: >
+      python -m src.evaluation.run
+      --model artifacts/model/model.joblib
+      --holdout data/processed/holdout.parquet
+      --out artifacts/eval
+    deps:
+      - src/evaluation/run.py
+      - src/evaluation/gates.py
+      - src/evaluation/metrics.py
+      - src/evaluation/slices.py
+      - artifacts/model/model.joblib
+      - data/processed/holdout.parquet
+    params:
+      - data.protected_slices
+      - evaluation.gates
+      - evaluation.challenger_must_beat_champion_by
+    metrics:
+      - artifacts/eval/eval_report.json:
+          cache: false
+
+  drift:
+    # Independent stage; depends on an externally-supplied incoming partition.
+    # Invoked by the drift-check.yml workflow, not by `dvc repro evaluate`.
+    cmd: >
+      python -m src.drift.runner
+      --reference data/reference/reference.parquet
+      --current data/incoming/current.parquet
+      --out artifacts/drift
+    deps:
+      - src/drift/runner.py
+      - src/drift/psi.py
+      - src/drift/ks.py
+      - src/drift/jsd.py
+      - src/drift/evidently_report.py
+      - data/reference/reference.parquet
+      - data/incoming/current.parquet
+    params:
+      - drift
+    metrics:
+      - artifacts/drift/drift_report.json:
+          cache: false
+    frozen: true

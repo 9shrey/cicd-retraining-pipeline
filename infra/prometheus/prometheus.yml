@@ -1,0 +1,15 @@
+# Prometheus config for the local stack.
+# Scrapes the FastAPI server's /metrics endpoint emitted by the
+# Prometheus middleware in src/serving/middleware.py.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: serving
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["serving:8000"]
+        labels:
+          service: model-server
+          env: local

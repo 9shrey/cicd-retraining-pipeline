@@ -1,0 +1,15 @@
+# PVC for the model registry. ReadOnlyMany so multiple serving replicas
+# can mount it concurrently. The retraining job (separate Deployment, not
+# included here) is the only writer and uses ReadWriteOnce on the same PV.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-registry
+  namespace: mlops
+spec:
+  accessModes: [ReadOnlyMany]
+  resources:
+    requests:
+      storage: 10Gi
+  # storageClassName intentionally omitted: cluster default is used so
+  # the manifest is portable. Override per-environment via Helm values.
