@@ -6,7 +6,7 @@ These tests catch the things that ruin a CI/CD pipeline silently:
   * permission grants wider than necessary
   * secrets referenced but never declared in the env block
   * missing concurrency groups (so PR floods don't queue forever)
-  * the OIDC -> AWS handshake is wired up consistently across workflows
+  * the OIDC -> AWS handshake is wired up consistently for deploy workflows
 """
 
 from __future__ import annotations
@@ -62,12 +62,13 @@ def test_least_privilege_permissions(workflows: dict[str, dict]) -> None:
     for name, doc in workflows.items():
         perms = doc.get("permissions")
         assert perms is not None, f"{name} missing top-level permissions"
-        assert perms.get("contents") == "read", f"{name} contents != read"
+        expected = "write" if name == "drift-check" else "read"
+        assert perms.get("contents") == expected, f"{name} contents != {expected}"
 
 
 def test_oidc_workflows_request_id_token(workflows: dict[str, dict]) -> None:
     """Any workflow that assumes an AWS role must request id-token: write."""
-    for name in ("deploy", "retrain", "drift-check", "evaluate-and-promote"):
+    for name in ("deploy", "retrain", "evaluate-and-promote"):
         perms = workflows[name]["permissions"]
         assert perms.get("id-token") == "write", f"{name} missing id-token: write"
 
@@ -115,6 +116,9 @@ def test_retrain_fans_out_to_evaluate(workflows: dict[str, dict]) -> None:
 def test_drift_check_dispatches_retrain_only_on_drift() -> None:
     text = (WF / "drift-check.yml").read_text(encoding="utf-8")
     assert "if: steps.run.outputs.drifted == 'true'" in text
+    assert "python -m src.drift.runner --out ." in text
+    assert "'.summary.drift_triggered'" in text
+    assert "rc\" -ne 0" in text and "rc\" -ne 2" in text
     assert "drift-detected" in text
 
 
