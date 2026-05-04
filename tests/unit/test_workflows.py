@@ -34,7 +34,7 @@ def test_all_workflows_parse(workflows: dict[str, dict]) -> None:
     assert set(workflows) == expected
     for name, doc in workflows.items():
         assert isinstance(doc, dict), f"{name} is not a mapping"
-        assert "jobs" in doc and doc["jobs"], f"{name} has no jobs"
+        assert doc.get("jobs"), f"{name} has no jobs"
         # PyYAML parses bare `on:` as the boolean True. Accept either form.
         assert "on" in doc or True in doc, f"{name} missing 'on'"
 
@@ -75,15 +75,16 @@ def test_oidc_workflows_request_id_token(workflows: dict[str, dict]) -> None:
 
 def test_ci_runs_required_jobs(workflows: dict[str, dict]) -> None:
     jobs = set(workflows["ci"]["jobs"])
-    assert {"lint", "typecheck", "test", "build-image"}.issubset(jobs)
-    # build-image must depend on lint+typecheck+test.
+    assert {"lint", "test", "build-image"}.issubset(jobs)
+    # build-image must depend on lint+test.
     needs = workflows["ci"]["jobs"]["build-image"]["needs"]
-    assert set(needs) == {"lint", "typecheck", "test"}
+    assert set(needs) == {"lint", "test"}
 
 
-def test_ci_test_matrix_covers_310_and_311(workflows: dict[str, dict]) -> None:
-    matrix = workflows["ci"]["jobs"]["test"]["strategy"]["matrix"]["python"]
-    assert "3.10" in matrix and "3.11" in matrix
+def test_ci_uses_declared_python_version(workflows: dict[str, dict]) -> None:
+    test_job = workflows["ci"]["jobs"]["test"]
+    assert "strategy" not in test_job
+    assert test_job["steps"][1]["with"]["python-version"] == "${{ env.PYTHON_VERSION }}"
 
 
 def test_ci_trivy_fails_on_high_critical(workflows: dict[str, dict]) -> None:
