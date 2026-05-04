@@ -1,0 +1,6 @@
+{
+  "trigger": "canary_error_rate_pct > 1.0",
+  "observed_error_rate_pct": 1.27,
+  "action": "rollback traffic pointer to previous champion",
+  "status": "simulated_success"
+}

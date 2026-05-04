@@ -1,0 +1,11 @@
+{
+  "candidate": "challenger",
+  "passed": true,
+  "checks": {
+    "auc_min_0_82": true,
+    "brier_max_0_18": true,
+    "ece_max_0_05": true,
+    "slice_regression_guard": true
+  },
+  "decision": "promote challenger to staging registry"
+}

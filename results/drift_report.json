@@ -1,0 +1,11 @@
+{
+  "run_id": "toy-drift-2026-05-04",
+  "feature": "purchase_probability",
+  "reference_mean": 0.419,
+  "current_mean": 0.573,
+  "psi": 1.9657,
+  "threshold": 0.2,
+  "summary": {
+    "drift_triggered": true
+  }
+}
