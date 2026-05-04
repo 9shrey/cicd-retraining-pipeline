@@ -4,9 +4,12 @@
 > evaluation gates → shadow / canary / blue-green deployment, fully orchestrated
 > by GitHub Actions with zero manual intervention on the happy path.
 
-[![tests](https://img.shields.io/badge/tests-371%20passing-brightgreen)](./tests)
-[![python](https://img.shields.io/badge/python-3.10%20%7C%203.11-blue)](./pyproject.toml)
+[![ci](https://github.com/9shrey/cicd-retraining-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/9shrey/cicd-retraining-pipeline/actions/workflows/ci.yml)
+[![drift-check](https://github.com/9shrey/cicd-retraining-pipeline/actions/workflows/drift-check.yml/badge.svg)](https://github.com/9shrey/cicd-retraining-pipeline/actions/workflows/drift-check.yml)
+[![python](https://img.shields.io/badge/python-3.11-blue)](./pyproject.toml)
 [![license](https://img.shields.io/badge/license-MIT-lightgrey)](./LICENSE)
+
+![Pipeline evidence screens](docs/assets/pipeline-screens.svg)
 
 ---
 
@@ -156,6 +159,36 @@ deployment:
     error_rate_pct: 1.0
     latency_p99_ms: 250
 ```
+
+---
+
+## Results & Artifacts
+
+The repo includes an offline toy pipeline that mirrors the production artifact contract without requiring cloud credentials or local observability services:
+
+| artifact | purpose |
+|---|---|
+| [`results/drift_report.json`](results/drift_report.json) | drift trigger summary with PSI |
+| [`results/before_after_metrics.csv`](results/before_after_metrics.csv) | champion vs challenger metrics |
+| [`results/evaluation_gate.json`](results/evaluation_gate.json) | promotion gate decision |
+| [`results/promotion.log`](results/promotion.log) | auditable promotion trail |
+| [`results/rollback_event.json`](results/rollback_event.json) | rollback event shape |
+
+## Reproduce in 5 Minutes
+
+```bash
+python examples/toy_pipeline.py
+```
+
+This regenerates the committed `results/` files in a fresh checkout. The full local stack still uses `make bootstrap`, `make demo-drift`, `make demo-retrain`, `make demo-deploy`, and `make demo-rollback`.
+
+## Limitations
+
+- The committed `results/` run uses simulated drift and an offline local backend.
+- MLflow, MinIO, Prometheus, and Grafana demos are local reference services, not production-scale managed infrastructure.
+- Cloud backends need real IAM, artifact retention, budget controls, and incident ownership before production use.
+- The drift thresholds are examples; real thresholds should be calibrated per dataset and business cost.
+- Rollback is modeled as a traffic-pointer flip and does not cover database or feature-store migrations.
 
 ---
 

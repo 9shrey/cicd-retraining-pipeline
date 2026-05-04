@@ -59,17 +59,13 @@ jobs:
       - run: mypy src
 
   test:
-    name: test (py${{ matrix.python }})
+    name: test (py3.11)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.10", "3.11"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
       - name: Install
         run: |
@@ -80,7 +76,6 @@ jobs:
         # (--cov-fail-under=85). No flag duplication here.
         run: pytest tests/unit -q
       - name: Upload coverage
-        if: matrix.python == '3.11'
         uses: actions/upload-artifact@v4
         with:
           name: coverage
@@ -122,5 +117,3 @@ jobs:
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: trivy.sarif
-
-      - run: echo "TODO"

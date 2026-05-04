@@ -1,0 +1,5 @@
+2026-05-04T00:00:00Z drift detected for purchase_probability (psi=0.6321)
+2026-05-04T00:02:10Z retraining completed with local backend
+2026-05-04T00:02:42Z challenger passed evaluation gates
+2026-05-04T00:03:05Z registry alias champion -> model_version=12
+2026-05-04T00:05:00Z canary promoted from 5% to 25%
