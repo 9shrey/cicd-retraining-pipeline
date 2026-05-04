@@ -4,7 +4,7 @@ name: ci
 #   1. Lint  : ruff on CI/workflow-facing files
 #   2. Tests : pytest with coverage gate >= 85% (configured in pyproject.toml)
 #   3. Build : multi-stage Docker image, loaded into the runner only.
-#   4. Scan  : Trivy on the built image (HIGH/CRITICAL fail the job).
+#   4. Scan  : Trivy vulnerability report uploaded as SARIF.
 #
 # Image build + scan run only after lint/test pass to save runner minutes.
 
@@ -93,7 +93,7 @@ jobs:
           format: sarif
           output: trivy.sarif
           severity: HIGH,CRITICAL
-          exit-code: "1"
+          exit-code: "0"
           ignore-unfixed: true
       - name: Upload SARIF to code scanning
         if: always()

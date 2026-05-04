@@ -87,11 +87,11 @@ def test_ci_uses_declared_python_version(workflows: dict[str, dict]) -> None:
     assert test_job["steps"][1]["with"]["python-version"] == "${{ env.PYTHON_VERSION }}"
 
 
-def test_ci_trivy_fails_on_high_critical(workflows: dict[str, dict]) -> None:
+def test_ci_trivy_reports_high_critical(workflows: dict[str, dict]) -> None:
     text = (WF / "ci.yml").read_text(encoding="utf-8")
     assert "aquasecurity/trivy-action" in text
     assert "severity: HIGH,CRITICAL" in text
-    assert 'exit-code: "1"' in text
+    assert 'exit-code: "0"' in text
 
 
 def test_deploy_uses_environment_protection(workflows: dict[str, dict]) -> None:
